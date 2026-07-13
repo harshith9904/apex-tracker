@@ -1,0 +1,23 @@
+{
+  "name": "apex-tracker-backend",
+  "version": "1.0.0",
+  "description": "ApexTracker API with Prisma & SQLite",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "db:migrate": "prisma migrate dev",
+    "db:seed": "prisma db seed"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.16.1",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2"
+  },
+  "devDependencies": {
+    "prisma": "^5.16.1"
+  },
+  "prisma": {
+    "seed": "node prisma/seed.js"
+  }
+}

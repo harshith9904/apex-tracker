@@ -1,0 +1,55 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id             Int       @id @default(autoincrement())
+  email          String    @unique
+  name           String
+  password       String
+  assignedIssues Issue[]   @relation("AssigneeIssues")
+  reportedIssues Issue[]   @relation("ReporterIssues")
+  comments       Comment[]
+  created_at     DateTime  @default(now())
+}
+
+model Project {
+  id          Int      @id @default(autoincrement())
+  name        String
+  project_key String   @unique
+  issues      Issue[]
+  created_at  DateTime @default(now())
+}
+
+model Issue {
+  id            Int       @id @default(autoincrement())
+  project_id    Int
+  project       Project   @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  title         String
+  description   String    @default("")
+  status        String    @default("todo")
+  priority      String    @default("medium")
+  board_order   Int       @default(0)
+  assignee_id   Int?
+  assignee      User?     @relation("AssigneeIssues", fields: [assignee_id], references: [id], onDelete: SetNull)
+  reporter_id   Int
+  reporter      User      @relation("ReporterIssues", fields: [reporter_id], references: [id], onDelete: Restrict)
+  custom_fields String?   @default("{}")
+  comments      Comment[]
+  created_at    DateTime  @default(now())
+}
+
+model Comment {
+  id         Int      @id @default(autoincrement())
+  issue_id   Int
+  issue      Issue    @relation(fields: [issue_id], references: [id], onDelete: Cascade)
+  user_id    Int
+  user       User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  message    String
+  created_at DateTime @default(now())
+}
