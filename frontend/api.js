@@ -22,6 +22,26 @@ async function request(path, options = {}) {
   return res.json();
 }
 
+// --- Auth / Users ------------------------------------------------------------
+
+export function login(email, password) {
+  return request('/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function getUsers() {
+  return request('/users');
+}
+
+export function signup(name, email, password) {
+  return request('/users', {
+    method: 'POST',
+    body: JSON.stringify({ name, email, password }),
+  });
+}
+
 // --- Projects ---------------------------------------------------------------
 
 export function getProjects() {

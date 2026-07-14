@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
 import { create } from 'zustand';
-import { getIssues, getIssue, updateIssue, addComment } from '../../api';
+import { getIssues, getIssue, createIssue, updateIssue, addComment, getUsers } from '../../api';
 import { BOARD_COLUMNS } from '../../types';
 import { useAuthStore } from '../../store/authStore';
 
@@ -39,6 +39,15 @@ export default function KanbanBoard() {
   const openIssue = useBoardStore((state) => state.openIssue);
   const selectedIssueId = useBoardStore((state) => state.selectedIssueId);
   const closeIssue = useBoardStore((state) => state.closeIssue);
+
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [users, setUsers] = useState([]);
+  const currentUser = useAuthStore((state) => state.currentUser);
+
+  // Fetch the assignable user list once (assignee dropdowns).
+  useEffect(() => {
+    getUsers().then(setUsers).catch((err) => console.error('Failed to load users:', err));
+  }, []);
 
   // --- Fetch issues on load, then poll every 10s to stay in sync with
   // changes made by other users (simple alternative to a websocket).
@@ -82,6 +91,15 @@ export default function KanbanBoard() {
     }
   }
 
+  // Called on successful submit of the "New Issue" form. The create
+  // response doesn't include joined assignee/reporter names, so we just
+  // refetch the whole list to keep the card data consistent.
+  async function handleIssueCreated() {
+    setIsCreateModalOpen(false);
+    const fresh = await getIssues(projectId);
+    setIssues(fresh);
+  }
+
   return (
     <div className="p-6 bg-white rounded-xl border border-gray-200 shadow-sm">
       <div className="flex items-center gap-4 mb-4">
@@ -90,7 +108,15 @@ export default function KanbanBoard() {
         </Link>
       </div>
 
-      <h1 className="text-3xl font-extrabold text-gray-900 mb-6">Kanban Board</h1>
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="text-3xl font-extrabold text-gray-900">Kanban Board</h1>
+        <button
+          onClick={() => setIsCreateModalOpen(true)}
+          className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 py-2 rounded-lg text-sm transition-colors shadow-sm flex items-center gap-1.5"
+        >
+          <span className="text-lg leading-none">+</span> New Issue
+        </button>
+      </div>
 
       <div className="grid grid-cols-4 gap-4">
         {BOARD_COLUMNS.map((column) => (
@@ -107,7 +133,17 @@ export default function KanbanBoard() {
       </div>
 
       {selectedIssueId && (
-        <IssueModal issueId={selectedIssueId} onClose={closeIssue} projectId={projectId} />
+        <IssueModal issueId={selectedIssueId} onClose={closeIssue} projectId={projectId} users={users} />
+      )}
+
+      {isCreateModalOpen && (
+        <CreateIssueModal
+          projectId={projectId}
+          currentUser={currentUser}
+          users={users}
+          onClose={() => setIsCreateModalOpen(false)}
+          onCreated={handleIssueCreated}
+        />
       )}
     </div>
   );
@@ -190,10 +226,141 @@ function IssueCard({ issue, onClick }) {
 }
 
 // ----------------------------------------------------------------------------
+// "New Issue" form. Always creates the card in the "To Do" column — drag it
+// elsewhere afterwards if needed. Reporter is whoever is currently logged in.
+// ----------------------------------------------------------------------------
+function CreateIssueModal({ projectId, currentUser, users, onClose, onCreated }) {
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [priority, setPriority] = useState('medium');
+  const [assigneeId, setAssigneeId] = useState('');
+  const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+
+    if (!title.trim()) {
+      setError('Title is required.');
+      return;
+    }
+    if (!currentUser) {
+      setError('You must be logged in to create an issue.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    setError('');
+
+    try {
+      await createIssue(projectId, {
+        title: title.trim(),
+        description: description.trim(),
+        priority,
+        reporter_id: currentUser.id,
+        assignee_id: assigneeId === '' ? null : Number(assigneeId),
+      });
+      onCreated();
+    } catch (err) {
+      console.error('Failed to create issue:', err);
+      // Surface the real reason (e.g. a validation message from the API,
+      // or "Failed to fetch" if the backend isn't reachable) instead of a
+      // generic message that hides what actually went wrong.
+      setError(err.message || 'Could not create the issue. Please try again.');
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <ModalShell onClose={onClose}>
+      <h2 className="text-2xl font-bold text-gray-900 mb-1">New Issue</h2>
+      <p className="text-gray-400 text-xs mb-6">Cards are created in the To Do column.</p>
+
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <label className="flex flex-col text-xs font-bold text-gray-400 uppercase tracking-wider gap-1">
+          Title
+          <input
+            type="text"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="e.g. Fix login redirect bug"
+            className="border border-gray-200 rounded-lg p-2.5 text-sm font-medium text-gray-800 normal-case focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+            autoFocus
+          />
+        </label>
+
+        <label className="flex flex-col text-xs font-bold text-gray-400 uppercase tracking-wider gap-1">
+          Description
+          <textarea
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            placeholder="Optional details..."
+            rows={3}
+            className="border border-gray-200 rounded-lg p-2.5 text-sm font-medium text-gray-700 normal-case focus:border-blue-500 focus:ring-1 focus:ring-blue-500 resize-none"
+          />
+        </label>
+
+        <div className="grid grid-cols-2 gap-4">
+          <label className="flex flex-col text-xs font-bold text-gray-400 uppercase tracking-wider gap-1">
+            Priority
+            <select
+              value={priority}
+              onChange={(event) => setPriority(event.target.value)}
+              className="border border-gray-200 rounded-lg p-2 text-sm font-semibold text-gray-700 bg-white shadow-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+            >
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+          </label>
+
+          <label className="flex flex-col text-xs font-bold text-gray-400 uppercase tracking-wider gap-1">
+            Assignee
+            <select
+              value={assigneeId}
+              onChange={(event) => setAssigneeId(event.target.value)}
+              className="border border-gray-200 rounded-lg p-2 text-sm font-semibold text-gray-700 bg-white shadow-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+            >
+              <option value="">Unassigned</option>
+              {users.map((user) => (
+                <option key={user.id} value={user.id}>
+                  {user.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        {error && (
+          <p className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{error}</p>
+        )}
+
+        <div className="flex justify-end gap-2 mt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-lg text-sm font-semibold text-gray-500 hover:text-gray-700 transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold px-4 py-2 rounded-lg text-sm transition-colors shadow-sm"
+          >
+            {isSubmitting ? 'Creating...' : 'Create Issue'}
+          </button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+}
+
+// ----------------------------------------------------------------------------
 // Details modal: shows description, lets you change status/assignee, and
 // lists/add comments.
 // ----------------------------------------------------------------------------
-function IssueModal({ issueId, onClose, projectId }) {
+function IssueModal({ issueId, onClose, projectId, users }) {
   const [issue, setIssue] = useState(null);
   const [newComment, setNewComment] = useState('');
   const patchIssue = useBoardStore((state) => state.patchIssue);
@@ -223,12 +390,21 @@ function IssueModal({ issueId, onClose, projectId }) {
     patchIssue(issueId, { status }); // keep the board in sync
   }
 
+  // Only the person who reported the issue can reassign it.
+  const isReporter = Boolean(currentUser) && currentUser.id === issue.reporter_id;
+
   async function handleAssigneeChange(event) {
+    if (!isReporter) return; // defensive — the select is disabled for non-reporters anyway
+
     const value = event.target.value;
     const assignee_id = value === '' ? null : Number(value);
+    // The PUT response doesn't come back with the joined assignee name, so
+    // look it up locally to keep the modal and board card in sync right away.
+    const assignee_name = users.find((user) => user.id === assignee_id)?.name ?? null;
+
     const updated = await updateIssue(issueId, { assignee_id });
-    setIssue({ ...issue, ...updated });
-    patchIssue(issueId, { assignee_id });
+    setIssue({ ...issue, ...updated, assignee_name });
+    patchIssue(issueId, { assignee_id, assignee_name });
   }
 
   async function handleAddComment(event) {
@@ -268,14 +444,29 @@ function IssueModal({ issueId, onClose, projectId }) {
         </label>
 
         <label className="flex flex-col text-xs font-bold text-gray-400 uppercase tracking-wider">
-          Assignee User ID
-          <input
-            type="number"
-            defaultValue={issue.assignee_id ?? ''}
-            onBlur={handleAssigneeChange}
-            className="border border-gray-200 rounded-lg p-2 mt-1 text-sm font-semibold text-gray-750 bg-white shadow-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-            placeholder="Unassigned"
-          />
+          Assignee
+          <select
+            value={issue.assignee_id ?? ''}
+            onChange={handleAssigneeChange}
+            disabled={!isReporter}
+            className={`border rounded-lg p-2 mt-1 text-sm font-semibold focus:border-blue-500 focus:ring-1 focus:ring-blue-500 ${
+              isReporter
+                ? 'border-gray-200 text-gray-700 bg-white shadow-sm'
+                : 'border-gray-150 text-gray-400 bg-gray-50 cursor-not-allowed'
+            }`}
+          >
+            <option value="">Unassigned</option>
+            {users.map((user) => (
+              <option key={user.id} value={user.id}>
+                {user.name}
+              </option>
+            ))}
+          </select>
+          {!isReporter && (
+            <span className="text-[10px] normal-case font-medium text-gray-400 mt-1">
+              Only the reporter can reassign this issue
+            </span>
+          )}
         </label>
       </div>
 

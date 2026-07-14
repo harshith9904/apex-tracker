@@ -6,26 +6,25 @@ import { useAuthStore } from '../store/authStore';
 export default function App({ Component, pageProps }) {
   const router = useRouter();
   const currentUser = useAuthStore((state) => state.currentUser);
-  const hasHydrated = useAuthStore((state) => state.hasHydrated);
   const logout = useAuthStore((state) => state.logout);
 
-  const isLoginPage = router.pathname === '/login';
+  const isAuthPage = router.pathname === '/login' || router.pathname === '/signup';
 
-  // Route guard: once we know whether a user is logged in (hasHydrated),
-  // bounce anyone without a session to /login.
+  // Route guard: no in-memory session (e.g. a fresh page load) means
+  // bounce straight to /login.
   useEffect(() => {
-    if (hasHydrated && !currentUser && !isLoginPage) {
+    if (!currentUser && !isAuthPage) {
       router.replace('/login');
     }
-  }, [hasHydrated, currentUser, isLoginPage, router]);
+  }, [currentUser, isAuthPage, router]);
 
   function handleLogout() {
     logout();
     router.replace('/login');
   }
 
-  // The login page renders on its own, without the app shell/nav.
-  if (isLoginPage) {
+  // The login/signup pages render on their own, without the app shell/nav.
+  if (isAuthPage) {
     return (
       <div className="min-h-screen bg-gray-50 text-gray-900">
         <Component {...pageProps} />
@@ -33,9 +32,9 @@ export default function App({ Component, pageProps }) {
     );
   }
 
-  // Waiting on localStorage rehydration or about to redirect to /login —
-  // show a blank loading state instead of flashing protected content.
-  if (!hasHydrated || !currentUser) {
+  // No session yet — about to redirect to /login. Show a blank loading
+  // state instead of flashing protected content.
+  if (!currentUser) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-blue-600"></div>

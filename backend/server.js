@@ -8,6 +8,7 @@
 
 const express = require('express');
 const cors = require('cors');
+const bcrypt = require('bcrypt');
 const { PrismaClient } = require('@prisma/client');
 
 const prisma = new PrismaClient();
@@ -19,6 +20,89 @@ app.use(express.json());
 // Allowed values, kept in sync with the schema constraints.
 const VALID_STATUSES = ['todo', 'in_progress', 'review', 'done'];
 const VALID_PRIORITIES = ['low', 'medium', 'high'];
+
+const BCRYPT_SALT_ROUNDS = 10;
+
+// ============================================================================
+// USERS
+// ============================================================================
+
+// GET /api/users
+// Returns every user (no passwords), for assignee pickers and the like.
+app.get('/api/users', async (req, res) => {
+  try {
+    const users = await prisma.user.findMany({
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, email: true, created_at: true }
+    });
+    res.json(users);
+  } catch (err) {
+    console.error('GET /api/users failed:', err);
+    res.status(500).json({ error: 'Could not fetch users' });
+  }
+});
+
+// POST /api/login
+// Verifies email/password against the stored bcrypt hash.
+app.post('/api/login', async (req, res) => {
+  const { email, password } = req.body;
+
+  if (!email || !password) {
+    return res.status(400).json({ error: 'email and password are required' });
+  }
+
+  try {
+    const user = await prisma.user.findUnique({ where: { email } });
+    const passwordMatches = user ? await bcrypt.compare(password, user.password) : false;
+
+    if (!passwordMatches) {
+      return res.status(401).json({ error: 'Invalid email or password' });
+    }
+
+    res.json({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      created_at: user.created_at
+    });
+  } catch (err) {
+    console.error('POST /api/login failed:', err);
+    res.status(500).json({ error: `Could not log in: ${err.message}` });
+  }
+});
+
+// POST /api/users
+// Creates a new user. Password is hashed before storage; never returned.
+app.post('/api/users', async (req, res) => {
+  const { name, email, password } = req.body;
+
+  if (!name || !email || !password) {
+    return res.status(400).json({ error: 'name, email and password are required' });
+  }
+
+  try {
+    const existing = await prisma.user.findUnique({ where: { email } });
+    if (existing) {
+      return res.status(409).json({ error: 'A user with this email already exists' });
+    }
+
+    const passwordHash = await bcrypt.hash(password, BCRYPT_SALT_ROUNDS);
+
+    const user = await prisma.user.create({
+      data: { name, email, password: passwordHash }
+    });
+
+    res.status(201).json({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      created_at: user.created_at
+    });
+  } catch (err) {
+    console.error('POST /api/users failed:', err);
+    res.status(500).json({ error: `Could not create user: ${err.message}` });
+  }
+});
 
 // ============================================================================
 // PROJECTS
@@ -215,7 +299,9 @@ app.post('/api/projects/:projectId/issues', async (req, res) => {
     });
   } catch (err) {
     console.error('POST /api/projects/:projectId/issues failed:', err);
-    res.status(500).json({ error: 'Could not create issue' });
+    // Include the real Prisma/DB error message so it's visible in the UI
+    // during local development instead of only in the server logs.
+    res.status(500).json({ error: `Could not create issue: ${err.message}` });
   }
 });
 

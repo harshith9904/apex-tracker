@@ -1,42 +1,21 @@
 // ============================================================================
-// ApexTracker - Auth Store (dummy login, no backend auth yet)
+// ApexTracker - Auth Store
 //
-// This is a client-only, demo-grade auth layer: there's no /api/login route,
-// no sessions, no password hashing check on the server. We just validate
-// against a hardcoded user list in the browser and remember who's "logged
-// in" in localStorage (via zustand's persist middleware) so a refresh
-// doesn't kick you back to the login screen.
+// Credentials are verified server-side via POST /api/login (see api.js and
+// backend/server.js) — this store just holds whichever user that call
+// returned.
 //
-// The two demo accounts map 1:1 to the Users seeded in the database
-// (see backend/prisma/seed.js), so currentUser.id is a real, valid
-// reporter_id / assignee_id / user_id you can use against the API.
+// Intentionally NOT persisted to localStorage: the session lives only in
+// memory, so every fresh page load (new tab, refresh, reopening the site)
+// starts logged out and lands on /login. Navigating between pages within
+// the same load stays logged in, since the store isn't recreated.
 // ============================================================================
 
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
 
-export const DUMMY_USERS = [
-  { id: 1, name: 'Alice', email: 'alice@apex.dev', password: 'demo123' },
-  { id: 2, name: 'Bob', email: 'bob@apex.dev', password: 'demo123' },
-];
+export const useAuthStore = create((set) => ({
+  currentUser: null, // { id, name, email } once logged in
 
-export const useAuthStore = create(
-  persist(
-    (set) => ({
-      currentUser: null, // { id, name, email } once logged in
-      hasHydrated: false, // true once localStorage has been read on the client
-
-      login: (user) => set({ currentUser: user }),
-      logout: () => set({ currentUser: null }),
-      setHasHydrated: (value) => set({ hasHydrated: value }),
-    }),
-    {
-      name: 'apex-tracker-auth',
-      // Lets consumers (see _app.jsx) know when it's safe to trust
-      // `currentUser`, avoiding a flash-redirect to /login on page load.
-      onRehydrateStorage: () => (state) => {
-        state?.setHasHydrated(true);
-      },
-    }
-  )
-);
+  login: (user) => set({ currentUser: user }),
+  logout: () => set({ currentUser: null }),
+}));
