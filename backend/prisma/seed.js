@@ -1,5 +1,9 @@
 const { PrismaClient } = require('@prisma/client');
+const bcrypt = require('bcrypt');
 const prisma = new PrismaClient();
+
+const BCRYPT_SALT_ROUNDS = 10;
+const DEMO_PASSWORD = 'demo123';
 
 async function main() {
   console.log('Seeding ApexTracker database...');
@@ -10,12 +14,27 @@ async function main() {
   await prisma.project.deleteMany({});
   await prisma.user.deleteMany({});
 
+  // SQLite's AUTOINCREMENT keeps climbing even after deleteMany() empties a
+  // table — it never reuses old ids. Without this reset, re-running the
+  // seed repeatedly would keep bumping Alice/Bob to higher and higher ids,
+  // drifting out of sync with the frontend's hardcoded demo login ids
+  // (see frontend/store/authStore.js DUMMY_USERS, which assumes id 1 = Alice,
+  // id 2 = Bob).
+  await prisma.$executeRawUnsafe(
+    `DELETE FROM sqlite_sequence WHERE name IN ('User', 'Project', 'Issue', 'Comment')`
+  );
+
   // 1. Create Users
+  // Both demo accounts share the same password (see DEMO_PASSWORD above) so
+  // the login page's "quick demo login" cards work against the real
+  // POST /api/login endpoint, not a hardcoded frontend check.
+  const demoPasswordHash = await bcrypt.hash(DEMO_PASSWORD, BCRYPT_SALT_ROUNDS);
+
   const alice = await prisma.user.create({
     data: {
       email: 'alice@apex.dev',
       name: 'Alice',
-      password: 'hashed_password_1'
+      password: demoPasswordHash
     }
   });
 
@@ -23,7 +42,7 @@ async function main() {
     data: {
       email: 'bob@apex.dev',
       name: 'Bob',
-      password: 'hashed_password_2'
+      password: demoPasswordHash
     }
   });
 
